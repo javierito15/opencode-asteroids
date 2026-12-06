@@ -63,7 +63,7 @@ const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
 // ── Power-up ──────────────────────────────────────────────────────────────────
-const POWERUP_DROP_CHANCE = 0.10;  // probabilidad al destruir un asteroide
+const POWERUP_DROP_CHANCE = 0.5;  // probabilidad al destruir un asteroide
 const POWERUP_DURATION    = 5;     // segundos de efecto
 const POWERUP_LIFETIME    = 12;    // segundos que el pickup flota si no se recoge
 const POWERUP_RADIUS      = 14;
