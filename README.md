@@ -29,6 +29,7 @@ Luego visita `http://localhost:3000`.
 | `←` `→`   | Rotar nave |
 | `↑`       | Propulsar  |
 | `Espacio` | Disparar   |
+| `S`       | Cambiar skin de la nave |
 
 ## Puntuación
 
@@ -44,4 +45,5 @@ Luego visita `http://localhost:3000`.
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
 - Partículas de explosión al destruir asteroides
 - Power-up **Velocidad**: al destruir asteroides puede soltarse un rayo dorado; al recogerlo la propulsión se duplica durante 5 segundos
-- Power-up **Triple disparo**: el mismo tipo de pickup puede aparecer como tres barras cian; al recogerlo la nave dispara 3 balas paralelas durante 5 segundos. El tipo de power-up (velocidad o triple) se elige al azar al caer
+- Power-up **Triple disparo**: el mismo tipo de pickup puede aparecer como tres barras cian; al recogerlo la nave dispara 3 balas paralelas durante 5 segundos. El tipo de power-up se elige al azar al caer
+- 4 skins de nave (Clásica, Neón, Caza y Fantasma), seleccionables con `S` y persistentes entre sesiones
