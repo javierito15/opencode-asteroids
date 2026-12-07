@@ -149,6 +149,105 @@ class Asteroid {
   }
 }
 
+// ── Skins de la nave ─────────────────────────────────────────────────────────
+const SKIN_KEY = 'asteroids.skin';
+const SKINS = [
+  {
+    id: 'classic',
+    name: 'CLÁSICA',
+    body: '#fff',
+    glow: null,
+    lineWidth: 1.5,
+    dash: [],
+    flame: 'rgba(255, 130, 0, 0.85)',
+    flameX: -8,
+    path: [[20, 0], [-12, -9], [-7, 0], [-12, 9]],
+  },
+  {
+    id: 'neon',
+    name: 'NEÓN',
+    body: '#7df9ff',
+    glow: '#7df9ff',
+    lineWidth: 1.8,
+    dash: [],
+    flame: 'rgba(125, 249, 255, 0.85)',
+    flameX: -9,
+    path: [[21, 0], [-5, -7], [-14, -12], [-9, 0], [-14, 12], [-5, 7]],
+  },
+  {
+    id: 'hunter',
+    name: 'CAZA',
+    body: '#4dff88',
+    glow: '#4dff88',
+    lineWidth: 1.5,
+    dash: [],
+    flame: 'rgba(77, 255, 136, 0.85)',
+    flameX: -8,
+    path: [[20, 0], [2, -12], [-14, -10], [-8, 0], [-14, 10], [2, 12]],
+  },
+  {
+    id: 'ghost',
+    name: 'FANTASMA',
+    body: 'rgba(199, 125, 255, 0.8)',
+    glow: '#c77dff',
+    lineWidth: 1.4,
+    dash: [5, 5],
+    flame: 'rgba(199, 125, 255, 0.7)',
+    flameX: -8,
+    path: [[20, 0], [-12, -9], [-7, 0], [-12, 9]],
+  },
+];
+
+function loadSkin() {
+  try {
+    const id = localStorage.getItem(SKIN_KEY);
+    const index = SKINS.findIndex(s => s.id === id);
+    return index >= 0 ? index : 0;
+  } catch {
+    return 0;
+  }
+}
+
+function saveSkin() {
+  try {
+    localStorage.setItem(SKIN_KEY, SKINS[skinIndex].id);
+  } catch {
+    // Almacenamiento no disponible (por ejemplo, en algunos navegadores con file://)
+  }
+}
+
+function cycleSkin() {
+  skinIndex = (skinIndex + 1) % SKINS.length;
+  saveSkin();
+  skinToast = 2;
+}
+
+let skinIndex = loadSkin();
+let skinToast = 0;
+
+function drawShipShape(skin, scale = 1, boosted = false) {
+  const color = boosted ? POWERUP_COLOR : skin.body;
+  const glow  = boosted ? POWERUP_COLOR : skin.glow;
+
+  ctx.save();
+  ctx.scale(scale, scale);
+  ctx.strokeStyle = color;
+  ctx.lineWidth   = skin.lineWidth / scale;
+  ctx.lineJoin    = 'round';
+  ctx.setLineDash(skin.dash);
+  if (glow) {
+    ctx.shadowColor = glow;
+    ctx.shadowBlur  = 10;
+  }
+  ctx.beginPath();
+  ctx.moveTo(skin.path[0][0], skin.path[0][1]);
+  for (let i = 1; i < skin.path.length; i++)
+    ctx.lineTo(skin.path[i][0], skin.path[i][1]);
+  ctx.closePath();
+  ctx.stroke();
+  ctx.restore();
+}
+
 // ── Ship ──────────────────────────────────────────────────────────────────────
 class Ship {
   constructor() { this.reset(); }
@@ -207,31 +306,25 @@ class Ship {
     // Parpadeo durante invencibilidad de reaparición
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
+    const skin    = SKINS[skinIndex];
+    const boosted = this.speedBoost > 0;
+
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.angle);
-    const boosted = this.speedBoost > 0;
-    ctx.strokeStyle = boosted ? POWERUP_COLOR : '#fff';
-    ctx.lineWidth   = 1.5;
-    ctx.lineJoin    = 'round';
 
-    // Silueta clásica: triángulo con muesca trasera
-    ctx.beginPath();
-    ctx.moveTo( 20,  0);   // nariz
-    ctx.lineTo(-12, -9);   // ala izquierda
-    ctx.lineTo( -7,  0);   // muesca trasera
-    ctx.lineTo(-12,  9);   // ala derecha
-    ctx.closePath();
-    ctx.stroke();
+    drawShipShape(skin, 1, boosted);
 
     // Llama del propulsor
     if (this.thrusting && Math.random() > 0.35) {
       const len = boosted ? 2 : 1;
       ctx.beginPath();
-      ctx.moveTo(-8, -4);
-      ctx.lineTo(-8 - rand(6, 14) * len, 0);
-      ctx.lineTo(-8,  4);
-      ctx.strokeStyle = boosted ? 'rgba(255, 225, 77, 0.9)' : 'rgba(255, 130, 0, 0.85)';
+      ctx.moveTo(skin.flameX, -4);
+      ctx.lineTo(skin.flameX - rand(6, 14) * len, 0);
+      ctx.lineTo(skin.flameX,  4);
+      ctx.strokeStyle = boosted ? 'rgba(255, 225, 77, 0.9)' : skin.flame;
+      ctx.lineWidth   = 1.5;
+      ctx.lineJoin    = 'round';
       ctx.stroke();
     }
 
@@ -398,6 +491,9 @@ function killShip() {
 
 // ── Update ────────────────────────────────────────────────────────────────────
 function update(dt) {
+  if (pressed('KeyS')) cycleSkin();
+  if (skinToast > 0) skinToast -= dt;
+
   if (state === 'gameover') {
     if (pressed('Space')) initGame();
     particles.forEach(p => p.update(dt));
@@ -490,16 +586,7 @@ function drawLifeIcon(x, y) {
   ctx.save();
   ctx.translate(x, y);
   ctx.rotate(-Math.PI / 2);
-  ctx.strokeStyle = '#fff';
-  ctx.lineWidth   = 1.2;
-  ctx.lineJoin    = 'round';
-  ctx.beginPath();
-  ctx.moveTo( 9,  0);
-  ctx.lineTo(-6, -5);
-  ctx.lineTo(-3,  0);
-  ctx.lineTo(-6,  5);
-  ctx.closePath();
-  ctx.stroke();
+  drawShipShape(SKINS[skinIndex], 0.45);
   ctx.restore();
 }
 
@@ -522,9 +609,19 @@ function drawHUD() {
   for (let i = 0; i < lives; i++)
     drawLifeIcon(W - 16 - i * 22, 18);
 
+  // Aviso al cambiar de skin y pista de control
+  ctx.textAlign = 'left';
+  if (skinToast > 0) {
+    ctx.fillStyle = SKINS[skinIndex].glow || SKINS[skinIndex].body;
+    ctx.fillText(`NAVE: ${SKINS[skinIndex].name}`, 14, H - 38);
+  }
+
+  ctx.font      = '12px monospace';
+  ctx.fillStyle = 'rgba(255,255,255,0.35)';
+  ctx.fillText('S: CAMBIAR NAVE', 14, H - 16);
 }
 
-function drawOverlay(title, sub) {
+function drawOverlay(title, sub, hint) {
   ctx.textAlign   = 'center';
   ctx.fillStyle   = '#fff';
   ctx.font        = 'bold 46px monospace';
@@ -532,6 +629,11 @@ function drawOverlay(title, sub) {
   ctx.font        = '18px monospace';
   ctx.fillStyle   = 'rgba(255,255,255,0.65)';
   ctx.fillText(sub, W / 2, H / 2 + 22);
+  if (hint) {
+    ctx.font      = '15px monospace';
+    ctx.fillStyle = 'rgba(255,255,255,0.45)';
+    ctx.fillText(hint, W / 2, H / 2 + 52);
+  }
 }
 
 function draw() {
@@ -547,7 +649,7 @@ function draw() {
   drawHUD();
 
   if (state === 'gameover')
-    drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR`);
+    drawOverlay('GAME OVER', `PUNTAJE: ${score}   —   ESPACIO PARA REINICIAR`, 'S: CAMBIAR NAVE');
 }
 
 // ── Loop principal ────────────────────────────────────────────────────────────
