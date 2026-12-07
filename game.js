@@ -62,6 +62,14 @@ const RADII  = [0, 16, 30, 50];   // por tamaño 1, 2, 3
 const SPEEDS = [0, 85, 55, 32];   // velocidad base por tamaño
 const POINTS = [0, 100, 50, 20];  // puntos por tamaño
 
+// Asteroide naranja (especial) y cadena de colores
+const ORANGE_SPEED_MULT = 2.2;   // velocidad del naranja
+const ORANGE_LIFETIME   = 6;     // segundos hasta desaparecer
+const ORANGE_SPAWN_MIN  = 8;     // espera mínima entre apariciones
+const ORANGE_SPAWN_MAX  = 16;    // espera máxima entre apariciones
+const COLOR_CHAIN     = { orange: 'green', green: 'red', red: 'white' };
+const ASTEROID_COLORS = { white: '#fff', orange: '#ff8c1a', green: '#4dff88', red: '#ff3b3b' };
+
 // ── Power-up ──────────────────────────────────────────────────────────────────
 const POWERUP_DROP_CHANCE = 0.5;  // probabilidad al destruir un asteroide
 const POWERUP_DURATION    = 5;     // segundos de efecto
@@ -71,15 +79,18 @@ const SPEED_BOOST         = 2;     // multiplicador de propulsión
 const POWERUP_COLOR       = '#ffe14d';
 
 class Asteroid {
-  constructor(x, y, size = 3) {
+  constructor(x, y, size = 3, color = 'white') {
     this.x    = x;
     this.y    = y;
     this.size = size;
     this.radius = RADII[size];
     this.dead = false;
+    this.color = color;
+    this.ttl = color === 'orange' ? ORANGE_LIFETIME : 0;
 
     const angle = rand(0, Math.PI * 2);
-    const speed = SPEEDS[size] + rand(-15, 15);
+    let speed = SPEEDS[size] + rand(-15, 15);
+    if (color === 'orange') speed *= ORANGE_SPEED_MULT;
     this.vx = Math.cos(angle) * speed;
     this.vy = Math.sin(angle) * speed;
     this.rotSpeed = rand(-1.2, 1.2);
@@ -99,23 +110,35 @@ class Asteroid {
     this.x   = wrap(this.x + this.vx * dt, W);
     this.y   = wrap(this.y + this.vy * dt, H);
     this.rot += this.rotSpeed * dt;
+    if (this.color === 'orange') {
+      this.ttl -= dt;
+      if (this.ttl <= 0) this.dead = true;
+    }
   }
 
   split() {
     if (this.size <= 1) return [];
+    const childColor = COLOR_CHAIN[this.color] || 'white';
     return [
-      new Asteroid(this.x, this.y, this.size - 1),
-      new Asteroid(this.x, this.y, this.size - 1),
+      new Asteroid(this.x, this.y, this.size - 1, childColor),
+      new Asteroid(this.x, this.y, this.size - 1, childColor),
     ];
   }
 
   draw() {
+    // Parpadea cuando está por desaparecer
+    if (this.color === 'orange' && this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0) return;
+
     ctx.save();
     ctx.translate(this.x, this.y);
     ctx.rotate(this.rot);
-    ctx.strokeStyle = '#fff';
+    ctx.strokeStyle = ASTEROID_COLORS[this.color] || '#fff';
     ctx.lineWidth   = 1.5;
     ctx.lineJoin    = 'round';
+    if (this.color !== 'white') {
+      ctx.shadowColor = ASTEROID_COLORS[this.color];
+      ctx.shadowBlur  = 10;
+    }
     ctx.beginPath();
     ctx.moveTo(this.verts[0][0], this.verts[0][1]);
     for (let i = 1; i < this.verts.length; i++)
@@ -310,6 +333,7 @@ let ship, bullets, asteroids, particles, powerUps;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
+let orangeTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -323,6 +347,15 @@ function spawnAsteroids(count) {
   }
 }
 
+function spawnOrange() {
+  let x, y;
+  do {
+    x = rand(0, W);
+    y = rand(0, H);
+  } while (Math.hypot(x - ship.x, y - ship.y) < 200);
+  asteroids.push(new Asteroid(x, y, 3, 'orange'));
+}
+
 function initGame() {
   ship          = new Ship();
   bullets   = [];
@@ -333,6 +366,7 @@ function initGame() {
   lives  = 3;
   level  = 1;
   state  = 'playing';
+  orangeTimer = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
   spawnAsteroids(4);
 }
 
@@ -341,6 +375,7 @@ function nextLevel() {
   bullets   = [];
   particles = [];
   powerUps  = [];
+  orangeTimer = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -375,6 +410,7 @@ function update(dt) {
     particles.forEach(p => p.update(dt));
     particles = particles.filter(p => !p.dead);
     asteroids.forEach(a => a.update(dt));
+    asteroids = asteroids.filter(a => !a.dead);
     powerUps.forEach(p => p.update(dt));
     powerUps = powerUps.filter(p => !p.dead);
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
@@ -391,6 +427,18 @@ function update(dt) {
   asteroids.forEach(a => a.update(dt));
   particles.forEach(p => p.update(dt));
   powerUps.forEach(p => p.update(dt));
+
+  // Aparición aleatoria del asteroide naranja
+  orangeTimer -= dt;
+  if (orangeTimer <= 0) {
+    const hasOrange = asteroids.some(a => a.color === 'orange');
+    if (!hasOrange && asteroids.length > 0) {
+      spawnOrange();
+      orangeTimer = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
+    } else {
+      orangeTimer = 1;
+    }
+  }
 
   bullets   = bullets.filter(b => !b.dead);
   particles = particles.filter(p => !p.dead);
