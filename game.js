@@ -26,19 +26,37 @@ function pressed(code) {
 // ── Utils ─────────────────────────────────────────────────────────────────────
 const wrap  = (v, max) => ((v % max) + max) % max;
 const dist  = (a, b)   => Math.hypot(a.x - b.x, a.y - b.y);
+const torusDist = (a, b) => {
+  const dx = Math.abs(a.x - b.x);
+  const dy = Math.abs(a.y - b.y);
+  return Math.hypot(Math.min(dx, W - dx), Math.min(dy, H - dy));
+};
 const rand  = (min, max) => min + Math.random() * (max - min);
 const randInt = (min, max) => Math.floor(rand(min, max + 1));
 
+// ── Enemigos (OVNI) ───────────────────────────────────────────────────────────
+const UFO_SPAWN_MIN     = 10;     // espera mínima entre apariciones
+const UFO_SPAWN_MAX     = 18;     // espera máxima entre apariciones
+const UFO_LIFETIME      = 14;     // segundos que permanece en pantalla
+const UFO_SPEED         = 90;     // px/s de desplazamiento horizontal
+const UFO_RADIUS        = 18;
+const UFO_SHOOT_INTERVAL = 1.4;   // segundos entre disparos
+const UFO_POINTS        = 200;
+const UFO_COLOR         = '#d65cff';
+const ENEMY_BULLET_SPEED    = 320;
+const ENEMY_BULLET_LIFETIME = 2.2;
+
 // ── Bullet ────────────────────────────────────────────────────────────────────
 class Bullet {
-  constructor(x, y, angle, color = '#fff') {
+  constructor(x, y, angle, { color = '#fff', hostile = false } = {}) {
     this.x = x;
     this.y = y;
-    const SPEED = 520;
+    this.hostile = hostile;
+    const SPEED = hostile ? ENEMY_BULLET_SPEED : 520;
     this.vx = Math.cos(angle) * SPEED;
     this.vy = Math.sin(angle) * SPEED;
-    this.ttl  = 1.1;
-    this.radius = 2;
+    this.ttl  = hostile ? ENEMY_BULLET_LIFETIME : 1.1;
+    this.radius = hostile ? 3 : 2;
     this.color = color;
     this.dead = false;
   }
@@ -51,6 +69,18 @@ class Bullet {
   }
 
   draw() {
+    if (this.hostile) {
+      ctx.save();
+      ctx.fillStyle = '#ff3b3b';
+      ctx.shadowColor = '#ff3b3b';
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+      return;
+    }
+
     ctx.fillStyle = this.color;
     ctx.beginPath();
     ctx.arc(this.x, this.y, this.radius, 0, Math.PI * 2);
@@ -73,13 +103,19 @@ const ASTEROID_COLORS = { white: '#fff', orange: '#ff8c1a', green: '#4dff88', re
 
 // ── Power-up ──────────────────────────────────────────────────────────────────
 const POWERUP_DROP_CHANCE = 0.5;  // probabilidad al destruir un asteroide
-const POWERUP_DURATION    = 5;     // segundos de efecto
+const POWERUP_DURATION    = 5;     // segundos de efecto del impulso
 const POWERUP_LIFETIME    = 12;    // segundos que el pickup flota si no se recoge
 const POWERUP_RADIUS      = 14;
 const SPEED_BOOST         = 2;     // multiplicador de propulsión
 const POWERUP_COLOR       = '#ffe14d'; // power-up de velocidad (dorado)
 const TRIPLE_COLOR        = '#4dd2ff'; // power-up de triple disparo (cian)
+const SHIELD_COLOR        = '#4dd2ff'; // power-up de escudo (cian)
 const TRIPLE_OFFSET       = 10;    // separación lateral de cada bala
+const POWERUP_TYPES       = ['speed', 'triple', 'shield'];
+const POWERUP_COLORS      = { speed: POWERUP_COLOR, triple: TRIPLE_COLOR, shield: SHIELD_COLOR };
+
+const SHIELD_DURATION = 6;        // segundos que dura el escudo
+const SHIELD_RADIUS   = 22;       // radio del anillo alrededor de la nave
 
 class Asteroid {
   constructor(x, y, size = 3, color = 'white') {
@@ -251,6 +287,81 @@ function drawShipShape(skin, scale = 1, boosted = false) {
   ctx.restore();
 }
 
+// ── OVNI (nave enemiga) ───────────────────────────────────────────────────────
+class Ufo {
+  constructor(fromLeft, y) {
+    this.x = fromLeft ? 30 : W - 30;
+    this.y = y;
+    this.radius = UFO_RADIUS;
+    this.vx = (fromLeft ? 1 : -1) * UFO_SPEED;
+    this.vy = rand(-20, 20);
+    this.ttl = UFO_LIFETIME;
+    this.shootTimer = 0.8;
+    this.dead = false;
+  }
+
+  update(dt) {
+    this.x = wrap(this.x + this.vx * dt, W);
+    this.y = wrap(this.y + this.vy * dt, H);
+    this.ttl -= dt;
+    this.shootTimer -= dt;
+    if (this.ttl <= 0) this.dead = true;
+  }
+
+  tryShoot() {
+    if (this.dead || this.shootTimer > 0) return [];
+    this.shootTimer = UFO_SHOOT_INTERVAL;
+    // Diferencia más corta en un campo toroidal
+    let dx = ship.x - this.x;
+    let dy = ship.y - this.y;
+    if (dx >  W / 2) dx -= W;
+    if (dx < -W / 2) dx += W;
+    if (dy >  H / 2) dy -= H;
+    if (dy < -H / 2) dy += H;
+    const angle = Math.atan2(dy, dx) + rand(-0.15, 0.15);
+    return [new Bullet(this.x, this.y, angle, { hostile: true })];
+  }
+
+  draw() {
+    // Parpadea cuando está por irse
+    if (this.ttl < 2 && Math.floor(this.ttl * 8) % 2 === 0) return;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = UFO_COLOR;
+    ctx.lineWidth   = 1.6;
+    ctx.lineJoin    = 'round';
+    ctx.shadowColor = UFO_COLOR;
+    ctx.shadowBlur  = 10;
+
+    // Casco
+    ctx.beginPath();
+    ctx.moveTo(-18,  0);
+    ctx.lineTo( -9, -7);
+    ctx.lineTo(  9, -7);
+    ctx.lineTo( 18,  0);
+    ctx.lineTo(  9,  7);
+    ctx.lineTo( -9,  7);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Cúpula
+    ctx.beginPath();
+    ctx.moveTo(-6, -7);
+    ctx.quadraticCurveTo(0, -16, 6, -7);
+    ctx.stroke();
+
+    // Línea central
+    ctx.shadowBlur = 0;
+    ctx.beginPath();
+    ctx.moveTo(-13, 0);
+    ctx.lineTo( 13, 0);
+    ctx.stroke();
+
+    ctx.restore();
+  }
+}
+
 // ── Ship ──────────────────────────────────────────────────────────────────────
 class Ship {
   constructor() { this.reset(); }
@@ -267,6 +378,7 @@ class Ship {
     this.shootCooldown = 0;
     this.speedBoost    = 0;
     this.tripleShot    = 0;
+    this.shield        = 0;
     this.dead          = false;
   }
 
@@ -276,6 +388,7 @@ class Ship {
     if (this.shootCooldown > 0) this.shootCooldown -= dt;
     if (this.speedBoost    > 0) this.speedBoost    -= dt;
     if (this.tripleShot    > 0) this.tripleShot    -= dt;
+    if (this.shield        > 0) this.shield        -= dt;
 
     const ROT   = 3.5;   // rad/s
     const THRUST = 260;  // px/s²
@@ -313,7 +426,7 @@ class Ship {
           noseX + perpX * offset,
           noseY + perpY * offset,
           this.angle,
-          TRIPLE_COLOR,
+          { color: TRIPLE_COLOR },
         ),
       );
     }
@@ -323,8 +436,29 @@ class Ship {
     return [new Bullet(ox, oy, this.angle)];
   }
 
+  drawShield() {
+    if (this.shield <= 0) return;
+    const pulse = 1 + Math.sin(this.shield * 10) * 0.04;
+    const blink = this.shield < 1.5 && Math.floor(this.shield * 8) % 2 === 0;
+    const alpha = blink ? 0.35 : 0.9;
+
+    ctx.save();
+    ctx.translate(this.x, this.y);
+    ctx.strokeStyle = `rgba(77, 210, 255, ${alpha})`;
+    ctx.fillStyle   = 'rgba(77, 210, 255, 0.08)';
+    ctx.lineWidth   = 1.6;
+    ctx.shadowColor = SHIELD_COLOR;
+    ctx.shadowBlur  = 12;
+    ctx.beginPath();
+    ctx.arc(0, 0, SHIELD_RADIUS * pulse, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+  }
+
   draw() {
     if (this.dead) return;
+    this.drawShield();
     // Parpadeo durante invencibilidad de reaparición
     if (this.invincible > 0 && Math.floor(this.invincible * 8) % 2 === 0) return;
 
@@ -391,7 +525,7 @@ class PowerUp {
   constructor(x, y, type = 'speed') {
     this.x      = x;
     this.y      = y;
-    this.type   = type;   // 'speed' | 'triple'
+    this.type   = type;   // 'speed' | 'triple' | 'shield'
     this.radius = POWERUP_RADIUS;
     this.rot    = rand(0, Math.PI * 2);
     this.ttl    = POWERUP_LIFETIME;
@@ -399,7 +533,7 @@ class PowerUp {
   }
 
   get color() {
-    return this.type === 'triple' ? TRIPLE_COLOR : POWERUP_COLOR;
+    return POWERUP_COLORS[this.type] || POWERUP_COLOR;
   }
 
   update(dt) {
@@ -433,7 +567,6 @@ class PowerUp {
 
     ctx.shadowBlur = 0;
     const s = this.radius / 14;
-
     if (this.type === 'triple') {
       // Tres barras paralelas: símbolo del triple disparo
       ctx.strokeStyle = color;
@@ -446,6 +579,11 @@ class PowerUp {
         ctx.stroke();
       }
       ctx.lineCap = 'butt';
+    } else if (this.type === 'shield') {
+      // Anillo interior
+      ctx.beginPath();
+      ctx.arc(0, 0, 6.5 * s, 0, Math.PI * 2);
+      ctx.stroke();
     } else {
       // Rayo interior
       ctx.beginPath();
@@ -465,11 +603,12 @@ class PowerUp {
 }
 
 // ── Estado del juego ──────────────────────────────────────────────────────────
-let ship, bullets, asteroids, particles, powerUps;
+let ship, bullets, enemyBullets, asteroids, particles, powerUps, ufos;
 let score, lives, level;
 let state;      // 'playing' | 'dead' | 'gameover'
 let deadTimer;
 let orangeTimer;
+let ufoTimer;
 
 function spawnAsteroids(count) {
   const SAFE_DIST = 130;
@@ -492,26 +631,43 @@ function spawnOrange() {
   asteroids.push(new Asteroid(x, y, 3, 'orange'));
 }
 
+function spawnUfo() {
+  let fromLeft, x, y, attempts = 0;
+  do {
+    fromLeft = Math.random() < 0.5;
+    x = fromLeft ? 30 : W - 30;
+    y = rand(60, H - 60);
+    attempts++;
+  } while (torusDist({ x, y }, ship) < 180 && attempts < 20);
+  ufos.push(new Ufo(fromLeft, y));
+}
+
 function initGame() {
   ship          = new Ship();
-  bullets   = [];
-  asteroids = [];
-  particles = [];
-  powerUps  = [];
+  bullets       = [];
+  enemyBullets  = [];
+  asteroids     = [];
+  particles     = [];
+  powerUps      = [];
+  ufos          = [];
   score  = 0;
   lives  = 3;
   level  = 1;
   state  = 'playing';
   orangeTimer = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
+  ufoTimer    = rand(UFO_SPAWN_MIN, UFO_SPAWN_MAX);
   spawnAsteroids(4);
 }
 
 function nextLevel() {
   level++;
-  bullets   = [];
-  particles = [];
-  powerUps  = [];
-  orangeTimer = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
+  bullets      = [];
+  enemyBullets = [];
+  particles    = [];
+  powerUps     = [];
+  ufos         = [];
+  orangeTimer  = rand(ORANGE_SPAWN_MIN, ORANGE_SPAWN_MAX);
+  ufoTimer     = rand(UFO_SPAWN_MIN, UFO_SPAWN_MAX);
   ship.reset();
   spawnAsteroids(3 + level);
 }
@@ -552,6 +708,10 @@ function update(dt) {
     asteroids = asteroids.filter(a => !a.dead);
     powerUps.forEach(p => p.update(dt));
     powerUps = powerUps.filter(p => !p.dead);
+    ufos.forEach(u => u.update(dt));
+    ufos = ufos.filter(u => !u.dead);
+    enemyBullets.forEach(b => b.update(dt));
+    enemyBullets = enemyBullets.filter(b => !b.dead);
     if (deadTimer <= 0) { state = 'playing'; ship.reset(); }
     return;
   }
@@ -566,6 +726,8 @@ function update(dt) {
   asteroids.forEach(a => a.update(dt));
   particles.forEach(p => p.update(dt));
   powerUps.forEach(p => p.update(dt));
+  ufos.forEach(u => u.update(dt));
+  enemyBullets.forEach(b => b.update(dt));
 
   // Aparición aleatoria del asteroide naranja
   orangeTimer -= dt;
@@ -579,15 +741,30 @@ function update(dt) {
     }
   }
 
-  bullets   = bullets.filter(b => !b.dead);
-  particles = particles.filter(p => !p.dead);
+  // Aparición del OVNI y sus disparos
+  ufoTimer -= dt;
+  if (ufoTimer <= 0) {
+    if (ufos.length === 0 && asteroids.length > 0) {
+      spawnUfo();
+      ufoTimer = rand(UFO_SPAWN_MIN, UFO_SPAWN_MAX);
+    } else {
+      ufoTimer = 1;
+    }
+  }
+  for (const u of ufos) enemyBullets.push(...u.tryShoot());
+
+  bullets      = bullets.filter(b => !b.dead);
+  enemyBullets = enemyBullets.filter(b => !b.dead);
+  ufos         = ufos.filter(u => !u.dead);
+  particles    = particles.filter(p => !p.dead);
 
   // Nave vs power-up
   for (const p of powerUps) {
     if (!p.dead && dist(ship, p) < ship.radius + p.radius) {
       p.dead = true;
-      if (p.type === 'triple') ship.tripleShot = POWERUP_DURATION;
-      else                     ship.speedBoost = POWERUP_DURATION;
+      if (p.type === 'triple')      ship.tripleShot = POWERUP_DURATION;
+      else if (p.type === 'shield') ship.shield = SHIELD_DURATION;
+      else                          ship.speedBoost = POWERUP_DURATION;
       explode(p.x, p.y, 6);
     }
   }
@@ -602,10 +779,8 @@ function update(dt) {
         a.dead = true;
         score += POINTS[a.size];
         explode(a.x, a.y, a.size * 5);
-        if (Math.random() < POWERUP_DROP_CHANCE) {
-          const type = Math.random() < 0.5 ? 'speed' : 'triple';
-          powerUps.push(new PowerUp(a.x, a.y, type));
-        }
+        if (Math.random() < POWERUP_DROP_CHANCE)
+          powerUps.push(new PowerUp(a.x, a.y, POWERUP_TYPES[randInt(0, POWERUP_TYPES.length - 1)]));
         newAsteroids.push(...a.split());
       }
     }
@@ -613,8 +788,46 @@ function update(dt) {
   asteroids = asteroids.filter(a => !a.dead).concat(newAsteroids);
   bullets   = bullets.filter(b => !b.dead);
 
+  // Bala vs OVNI
+  for (const b of bullets) {
+    for (const u of ufos) {
+      if (!u.dead && !b.dead && dist(b, u) < u.radius) {
+        b.dead = true;
+        u.dead = true;
+        score += UFO_POINTS;
+        explode(u.x, u.y, 12);
+      }
+    }
+  }
+  ufos    = ufos.filter(u => !u.dead);
+  bullets = bullets.filter(b => !b.dead);
+
+  // Bala enemiga vs escudo / nave
+  for (const b of enemyBullets) {
+    if (b.dead || ship.dead) continue;
+    if (ship.shield > 0 && dist(ship, b) < SHIELD_RADIUS + b.radius) {
+      b.dead = true;
+      explode(b.x, b.y, 4);
+    } else if (ship.invincible <= 0 && dist(ship, b) < ship.radius + b.radius) {
+      b.dead = true;
+      killShip();
+      break;
+    }
+  }
+  enemyBullets = enemyBullets.filter(b => !b.dead);
+
+  // Nave vs OVNI
+  if (!ship.dead && ship.invincible <= 0) {
+    for (const u of ufos) {
+      if (dist(ship, u) < ship.radius + u.radius) {
+        killShip();
+        break;
+      }
+    }
+  }
+
   // Nave vs asteroide
-  if (ship.invincible <= 0) {
+  if (!ship.dead && ship.invincible <= 0) {
     for (const a of asteroids) {
       if (dist(ship, a) < ship.radius + a.radius * 0.82) {
         killShip();
@@ -624,7 +837,7 @@ function update(dt) {
   }
 
   // Nivel completado
-  if (asteroids.length === 0) nextLevel();
+  if (asteroids.length === 0 && !ship.dead) nextLevel();
 }
 
 // ── Draw ──────────────────────────────────────────────────────────────────────
@@ -653,6 +866,11 @@ function drawHUD() {
     if (ship.tripleShot > 0) {
       ctx.fillStyle = TRIPLE_COLOR;
       ctx.fillText(`TRIPLE ${ship.tripleShot.toFixed(1)}s`, 14, y);
+      y += 22;
+    }
+    if (ship.shield > 0) {
+      ctx.fillStyle = SHIELD_COLOR;
+      ctx.fillText(`ESCUDO ${ship.shield.toFixed(1)}s`, 14, y);
     }
     ctx.fillStyle = '#fff';
   }
@@ -697,7 +915,9 @@ function draw() {
   particles.forEach(p => p.draw());
   asteroids.forEach(a => a.draw());
   powerUps.forEach(p => p.draw());
+  ufos.forEach(u => u.draw());
   bullets.forEach(b => b.draw());
+  enemyBullets.forEach(b => b.draw());
   ship.draw();
 
   drawHUD();
