@@ -44,3 +44,5 @@ Luego visita `http://localhost:3000`.
 - Asteroides se parten en fragmentos más pequeños al ser destruidos
 - Partículas de explosión al destruir asteroides
 - Power-up **Velocidad**: al destruir asteroides puede soltarse un rayo dorado; al recogerlo la propulsión se duplica durante 5 segundos
+- Power-up **Escudo**: anillo cian que protege a la nave de los proyectiles enemigos durante 6 segundos
+- **OVNI** enemigo: cruza la pantalla disparando hacia la nave; puede destruirse para sumar 200 puntos
